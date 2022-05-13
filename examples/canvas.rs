@@ -34,7 +34,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let canvas_rectangle = Rectangle::new(canvas.top_left, canvas_size - Size::new_equal(1));
 
             let canvas_outline =
-                canvas_rectangle.into_styled(PrimitiveStyle::with_stroke(Rgb555::WHITE, 1));
+                canvas_rectangle.into_styled(PrimitiveStyle::with_stroke(Rgb555::RED, 1));
             // draw the canvas rectangle for debugging
             canvas_outline.draw(&mut canvas)?;
 

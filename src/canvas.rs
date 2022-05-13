@@ -2,17 +2,38 @@ extern crate alloc;
 
 use alloc::{boxed::Box, vec};
 
-
 use embedded_graphics::{prelude::*, primitives::Rectangle};
 
-pub struct Canvas<C: PixelColor> {
-    pub top_left: Point,
+pub struct Canvas<C: PixelColor, AT = ()> {
+    // If set to Point, the canvas will have a set place to be drawn to
+    pub top_left: AT,
+    // pub top_left: Point,
     pub canvas: Size,
     pub(crate) pixels: Box<[Option<C>]>,
 }
 
-impl<C: PixelColor> Canvas<C> {
-    pub fn new(top_left: Point, canvas: Size) -> Self {
+/// Trait that returns the offset for the Canvas if there is one
+///
+/// [`Point::zero`] should be used if there isn't one
+/// Or the `top_left` [`Point`] should be used if there is on
+trait Offset {
+    fn offset(&self) -> Point;
+}
+
+impl Offset for Point {
+    fn offset(&self) -> Point {
+        *self
+    }
+}
+
+impl Offset for () {
+    fn offset(&self) -> Point {
+        Point::zero()
+    }
+}
+
+impl<C: PixelColor> Canvas<C, Point> {
+    pub fn new_at(top_left: Point, canvas: Size) -> Self {
         let pixel_count = canvas.width as usize * canvas.height as usize;
 
         let pixels = vec![None; pixel_count].into_boxed_slice();
@@ -36,11 +57,30 @@ impl<C: PixelColor> Canvas<C> {
         }
     }
 
-    pub fn with_center(center: Point, size: Size) -> Self {
+    pub fn with_center(center: Point, size: Size) -> Canvas<C, Point> {
         // todo: use our own center_offset like in this assoc. fn
         let rect = Rectangle::with_center(center, size);
 
-        Self::new(rect.top_left, size)
+        Canvas::create_new(size)
+    }
+}
+
+impl<C: PixelColor> Canvas<C, ()> {
+    pub fn new(canvas: Size) -> Self {
+        Canvas::create_new(canvas, ())
+    }
+}
+impl<C: PixelColor, AT: Offset + Clone> Canvas<C, AT> {
+    fn create_new(canvas: Size, at: AT) -> Canvas<C, AT> {
+        let pixel_count = canvas.width as usize * canvas.height as usize;
+
+        let pixels = vec![None; pixel_count].into_boxed_slice();
+
+        Canvas {
+            top_left: at,
+            canvas,
+            pixels,
+        }
     }
 
     /// Returns the center of the bounding box
@@ -59,7 +99,7 @@ impl<C: PixelColor> Canvas<C> {
     // TODO: make safer
     fn point_to_index(&self, point: Point) -> Option<usize> {
         // we must account for the top-left corner of the drawing box
-        if let Ok((x, y)) = <(u32, u32)>::try_from(point - self.top_left) {
+        if let Ok((x, y)) = <(u32, u32)>::try_from(point - self.top_left.offset()) {
             if x < self.canvas.width && y < self.canvas.height {
                 return Some((x + y * self.canvas.width) as usize);
             }
@@ -77,9 +117,8 @@ impl<C: PixelColor> Canvas<C> {
         Some(point)
     }
 
-    pub fn crop(&self, area: &Rectangle) -> Option<Canvas<C>>
-    {
-        let mut new = Canvas::new(area.top_left, area.size);
+    pub fn crop(&self, area: &Rectangle) -> Option<Canvas<C, AT>> {
+        let mut new = Canvas::create_new(area.size, self.top_left.clone());
 
         let new_pixels = self
             .pixels
@@ -104,7 +143,7 @@ impl<C: PixelColor> Canvas<C> {
                 }
             });
 
-        new.draw_iter(new_pixels).ok().map(|_| { 
+        new.draw_iter(new_pixels).ok().map(|_| {
             // keep the original top_left point of the Canvas
             new.top_left = self.top_left;
             new
@@ -112,15 +151,15 @@ impl<C: PixelColor> Canvas<C> {
     }
 }
 
-impl<C: PixelColor> Dimensions for Canvas<C> {
+impl<C: PixelColor, AT: Offset> Dimensions for Canvas<C, AT> {
     fn bounding_box(&self) -> Rectangle {
-        Rectangle::new(self.top_left, self.canvas)
+        Rectangle::new(self.top_left.offset(), self.canvas)
     }
 }
 
-trait DrawCanvas {}
+// trait DrawCanvas {}
 
-impl<C: PixelColor> DrawTarget for Canvas<C> {
+impl<C: PixelColor, AT: Offset> DrawTarget for Canvas<C, AT> {
     type Color = C;
     type Error = core::convert::Infallible;
 
@@ -138,7 +177,7 @@ impl<C: PixelColor> DrawTarget for Canvas<C> {
     }
 }
 
-impl<C> Drawable for Canvas<C>
+impl<C> Drawable for Canvas<C, Point>
 where
     C: PixelColor,
 {
@@ -157,20 +196,13 @@ where
                 Some(color) => Some(Pixel(point /* + self.top_left */, color)),
                 None => None,
             }
-            // if color.is_some() {
-            //     println!("Pixel at: {:?} has COLOR", point);
-            // }
-
-            // let color = color?;
-
-            // Some(Pixel(point + self.top_left, color))
         });
 
         target.draw_iter(pixels_iter)
     }
 }
 
-impl<C: PixelColor> Transform for Canvas<C> {
+impl<C: PixelColor> Transform for Canvas<C, Point> {
     fn translate(&self, by: Point) -> Self {
         Self {
             top_left: self.top_left + by,
@@ -199,7 +231,7 @@ mod test {
             Size {
                 width: 320,
                 height: 240,
-            }
+            },
         );
 
         {
